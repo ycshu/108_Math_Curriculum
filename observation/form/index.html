@@ -28,10 +28,11 @@ textarea{width:100%;resize:vertical}
 #si{height:70px;max-width:60%;object-fit:contain;vertical-align:middle}
 button,.b{font:inherit;text-decoration:none;display:inline-block;padding:8px 16px;border:1px solid #155e75;border-radius:8px;background:#fff;color:#155e75;cursor:pointer}
 button.p{background:#155e75;color:#fff;font-weight:700}
+#msg{flex-basis:100%;text-align:center;font-weight:700;color:#b45309}#msg:empty{display:none}#msg.ok{color:#065f46}.miss{outline:3px solid #f59e0b;outline-offset:2px}
 .bar{position:fixed;inset:auto 0 0 0;background:#fff;border-top:1px solid #155e75;padding:10px 14px;display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap}
 @media(max-width:700px){.sheet{padding:12px}.meta{grid-template-columns:1fr}.g{flex-direction:column}.sg{width:auto;border-left:0;border-top:1px solid #333}.it{flex-direction:column;align-items:stretch}.lv label{flex:1;width:auto}}
 </style></head><body><main>
-<p class="tip">填完按「下載 Word 檔」，內容會填進師培中心的原始表格。填寫的內容只暫存在這台裝置的瀏覽器裡。</p>
+<p class="tip">填完、簽名後按「送出」就交給老師了。還沒送出前，填寫的內容只暫存在這台裝置的瀏覽器裡。</p>
 <div class="sheet"><h1>國立成功大學教學觀摩回饋表</h1><p class="sub">(觀摩者填具，實地教學及微型教學適用)</p>
 <div class="meta">
 <label class="f"><b>教學者</b><input type="text" data-k="teacher"></label>
@@ -42,9 +43,10 @@ button.p{background:#155e75;color:#fff;font-weight:700}
 <div class="f w"><b>觀摩類別</b><label><input type="checkbox" data-k="c1"> 實地教學</label>　<label><input type="checkbox" data-k="c2"> 微型教學</label></div>
 </div><div id="r"></div>
 <div class="last"><b>綜合改進建議或意見：</b><textarea rows="5" data-k="overall"></textarea></div>
-<p id="sign"><b>觀摩者簽名：</b><img id="si" alt="簽名" hidden></p><p><a class="b" id="sb" href="sign.html">簽名</a> <button id="cs" hidden>清除簽名</button>　也可以留空，印出來再簽。</p>
+<p id="sign"><b>觀摩者簽名：</b><img id="si" alt="簽名" hidden></p><p><a class="b" id="sb" href="sign.html">簽名</a> <button id="cs" hidden>清除簽名</button></p>
+<div class="meta"><label class="f"><b>姓名</b><input type="text" data-k="name" autocomplete="name"></label><label class="f"><b>學號</b><input type="text" data-k="sid" autocapitalize="characters"></label></div>
 </div></main>
-<div class="bar"><span id="st"></span><button id="clr">清空重填</button><button class="p" id="dl">下載 Word 檔</button></div>
+<div class="bar"><span id="st"></span><button id="clr">清空重填</button><button id="dl">下載 Word 檔</button><button class="p" id="go">送出</button><div id="msg" role="status"></div></div>
 <script src="template.js"></script>
 <script>
 const $=s=>document.querySelector(s),KEY='ncku_obs_form_v2',LV=['優異','良好','普通','未呈現'];
@@ -61,7 +63,7 @@ function showSig(){try{sig=JSON.parse(localStorage.getItem(SK))}catch(_){sig=nul
 const wipe=()=>{try{localStorage.removeItem(SK)}catch(_){}showSig()};$('#cs').onclick=wipe;showSig();addEventListener('pageshow',showSig);
 if(location.hash==='#sign')requestAnimationFrame(()=>$('#sign').scrollIntoView({block:'center'}));
 let arm=0;$('#clr').onclick=()=>{if(!arm){$('#clr').textContent='再按一次就清空';arm=setTimeout(()=>{arm=0;$('#clr').textContent='清空重填'},4000);return}
- clearTimeout(arm);arm=0;$('#clr').textContent='清空重填';F.forEach(e=>{if(/radio|checkbox/.test(e.type))e.checked=false;else e.value=''});wipe();save()};
+ clearTimeout(arm);arm=0;$('#clr').textContent='清空重填';F.forEach(e=>{if(/radio|checkbox/.test(e.type))e.checked=false;else e.value=''});wipe();save();try{localStorage.removeItem('ncku_obs_done')}catch(_){}$('#msg').textContent=''};
 
 // ---- 填進原始 Word ----
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -95,5 +97,20 @@ function zip(parts){const E=new TextEncoder(),out=[],cen=[];let off=0,n=0;const 
   out.push(le([[0x04034b50,4],...h]),nm,b);cen.push(le([[0x02014b50,4],[20,2],...h,[0,2],[0,2],[0,2],[0,4],[off,4]]),nm);off+=30+nm.length+b.length;n++}
  const cs=cen.reduce((a,b)=>a+b.length,0);
  return new Blob([...out,...cen,le([[0x06054b50,4],[0,2],[0,2],[n,2],[n,2],[cs,4],[off,4],[0,2]])],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})}
+const DK='ncku_obs_done',msg=(h,ok)=>{$('#msg').className=ok?'ok':'';$('#msg').innerHTML=h};
+const done=d=>msg(`✓ 已在 ${esc(d.time)} 送出　<a href="${esc(d.status)}" target="_blank">看繳交狀況</a>`,1);
+try{const d=JSON.parse(localStorage.getItem(DK));if(d)done(d)}catch(_){}
+const ask=(e,t)=>{msg(t);e.classList.add('miss');e.scrollIntoView({block:'center'});setTimeout(()=>e.classList.remove('miss'),4000)};
+$('#go').onclick=async()=>{
+ for(const[k,n]of[['teacher','教學者'],['date','觀察日期']])if(!val(k))return ask(el(k),`還差一點點，請填「${n}」`);
+ for(const s of SECS)for(const g of s.groups)for(const i of g.items)if(![0,1,2,3].some(n=>el(`r${i.row}_${n}`).checked))return ask(el(`r${i.row}_0`).closest('.it'),`「${esc(i.text.slice(0,2))}」還沒勾喔`);
+ if(!sig)return ask($('#sb'),'請先簽名，再按送出');
+ for(const[k,n]of[['name','姓名'],['sid','學號']])if(!val(k))return ask(el(k),`還差一點點，請填「${n}」`);
+ const b=$('#go');b.disabled=true;msg('送出中…');
+ try{const docx=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(build())});
+  const d=await(await fetch('https://www.emath.tw/classroom-notes/api/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:val('name'),sid:val('sid'),date:val('date'),docx})})).json();
+  if(d.ok){try{localStorage.setItem(DK,JSON.stringify(d))}catch(_){}done(d)}else msg(esc(d.error))}
+ catch(_){msg('沒有送出去，請檢查網路，再按一次')}
+ b.disabled=false};
 $('#dl').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(build());a.download='國立成功大學教學觀摩回饋表.docx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000)};
 </script></body></html>
