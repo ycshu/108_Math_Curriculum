@@ -1,0 +1,106 @@
+<!doctype html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>觀摩者簽名</title>
+<style>
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;background:#1d2430;color:#1d2430;font:16px/1.4 -apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;overscroll-behavior:none}
+#stage{position:fixed;left:0;top:0;width:100%;height:100%;background:#fff;display:flex;flex-direction:column;transform-origin:0 0}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid #dde2ea;font-size:.95rem}
+.top b{font-size:1.05rem}
+.sub{color:#66707f;font-size:.85rem}
+#padwrap{position:relative;flex:1;min-height:0;overflow:hidden}
+#pad{position:absolute;left:0;top:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair;background:#fbfcfe}
+.hint{position:absolute;left:0;right:0;text-align:center;color:#c5cbd5;font-size:2rem;pointer-events:none}
+.hint small{display:block;font-size:1rem;color:#aab2bf;margin-top:6px}
+.bot{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid #dde2ea}
+.btn{font:inherit;font-size:1rem;padding:9px 18px;border-radius:10px;border:1px solid #1f5fa8;background:#1f5fa8;color:#fff;cursor:pointer;text-decoration:none}
+.btn.sec{background:#fff;color:#1f5fa8}
+.btn.small{padding:5px 10px;font-size:.9rem}
+.btn:disabled{opacity:.5}
+#toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#c0392b;color:#fff;padding:12px 18px;border-radius:10px;display:none;z-index:9;max-width:80vw}
+</style></head>
+<body>
+<div id="stage">
+<div class="top"><span><b>觀摩者</b>　請在框內簽名</span><span class="sub">教學觀摩回饋表</span><button class="btn sec small" type="button" id="fs" hidden>⛶ 全螢幕</button></div>
+<div id="padwrap"><canvas id="pad"></canvas><div class="hint" id="hint">請把手機橫著拿，用手指簽名<small>手機若會自動旋轉，建議先鎖定直向，簽名區會比較大</small></div></div>
+<div class="bot"><button class="btn sec" type="button" id="clear">清除重簽</button><span class="sub">簽名會放進 Word 檔的「觀摩者簽名」欄。</span><span><a class="btn sec" href="./#sign">返回</a> <button class="btn" type="button" id="ok">完成簽名</button></span></div>
+</div>
+<div id="toast"></div>
+<script>
+(()=>{
+const stage=document.getElementById("stage"), cv=document.getElementById("pad"), hint=document.getElementById("hint");
+let ctx, rot=false, W=0, H=0, drawing=false, dirty=false, last=null, strokes=[];
+function toast(m){const t=document.getElementById("toast");t.textContent=m;t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",2500);}
+function vp(){ // 可視範圍：iOS 轉向時 innerHeight 會慢半拍，優先用 visualViewport
+  const v=window.visualViewport; if(v&&v.width&&v.height) return [Math.round(v.width),Math.round(v.height)];
+  return [document.documentElement.clientWidth||window.innerWidth, document.documentElement.clientHeight||window.innerHeight];
+}
+function layout(){
+  const [vw,vh]=vp();
+  rot = vh>vw;                       // 直向鎖定的手機：整個畫面轉 90°，橫著拿就是橫式
+  W = rot?vh:vw; H = rot?vw:vh;
+  if(rot){ stage.style.width=W+"px"; stage.style.height=H+"px"; stage.style.transform="rotate(90deg) translateY(-100%)"; }
+  else { stage.style.width=""; stage.style.height=""; stage.style.transform="none"; }
+  const dpr=window.devicePixelRatio||1; const r=document.getElementById("padwrap");
+  const cw=r.clientWidth, ch=r.clientHeight;
+  cv.width=Math.round(cw*dpr); cv.height=Math.round(ch*dpr);
+  ctx=cv.getContext("2d"); ctx.scale(dpr,dpr); ctx.lineWidth=3; ctx.lineCap="round"; ctx.lineJoin="round"; ctx.strokeStyle="#111";
+  hint.style.top=(ch/2-40)+"px";
+  redraw();
+}
+function pos(ev){
+  // 把螢幕座標換成 stage 座標（直向時 stage 旋轉過）
+  let sx, sy;
+  if(rot){ sx=ev.clientY; sy=H-ev.clientX; } else { sx=ev.clientX; sy=ev.clientY; }
+  // 再扣掉 canvas 在 stage 裡的位置
+  const r=cv.getBoundingClientRect();
+  let ox, oy;
+  if(rot){ ox=r.top; oy=H-r.right; } else { ox=r.left; oy=r.top; }
+  return [sx-ox, sy-oy];
+}
+function redraw(){
+  ctx.clearRect(0,0,cv.width,cv.height);
+  for(const s of strokes){ ctx.beginPath(); ctx.moveTo(s[0][0],s[0][1]); if(s.length===1) ctx.lineTo(s[0][0]+0.1,s[0][1]); for(let i=1;i<s.length;i++) ctx.lineTo(s[i][0],s[i][1]); ctx.stroke(); }
+  hint.style.display=strokes.length?"none":"block";
+}
+cv.addEventListener("pointerdown",ev=>{ev.preventDefault(); cv.setPointerCapture(ev.pointerId); drawing=true; last=pos(ev); strokes.push([last]); dirty=true; redraw();});
+cv.addEventListener("pointermove",ev=>{ if(!drawing) return; ev.preventDefault(); const p=pos(ev); strokes[strokes.length-1].push(p); ctx.beginPath(); ctx.moveTo(last[0],last[1]); ctx.lineTo(p[0],p[1]); ctx.stroke(); last=p; });
+const up=()=>{drawing=false;}; cv.addEventListener("pointerup",up); cv.addEventListener("pointercancel",up);
+document.getElementById("clear").addEventListener("click",()=>{strokes=[]; dirty=false; redraw();});
+document.getElementById("ok").addEventListener("click",async()=>{
+  if(!dirty||!strokes.some(s=>s.length>2)){toast("請先在框內簽名");return;}
+  // 輸出：縮到寬 1200、白底去掉改透明保留黑線
+  // 裁到簽名的外框（留邊 16px），再縮到寬 1000 以內，印出來才不會太小
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9; for(const s of strokes) for(const [x,y] of s){ if(x<x0)x0=x; if(y<y0)y0=y; if(x>x1)x1=x; if(y>y1)y1=y; }
+  x0-=16; y0-=16; x1+=16; y1+=16; const bw=Math.max(x1-x0,120), bh=Math.max(y1-y0,60);
+  const out=document.createElement("canvas"); const k=Math.min(1,1000/bw);
+  out.width=Math.round(bw*k); out.height=Math.round(bh*k); const o=out.getContext("2d"); o.scale(k,k); o.translate(-x0,-y0); o.lineWidth=3; o.lineCap="round"; o.lineJoin="round"; o.strokeStyle="#111";
+  for(const s of strokes){ o.beginPath(); o.moveTo(s[0][0],s[0][1]); for(let i=1;i<s.length;i++) o.lineTo(s[i][0],s[i][1]); o.stroke(); }
+  try{ localStorage.setItem("ncku_obs_sign",JSON.stringify({png:out.toDataURL("image/png"),w:out.width,h:out.height})); location.href="./#sign"; }
+  catch(e){ toast("簽名存不起來，請關掉無痕模式再試一次"); }
+});
+let rt; const relayout=()=>{clearTimeout(rt);rt=setTimeout(layout,120);};
+window.addEventListener("resize",relayout); if(window.visualViewport) window.visualViewport.addEventListener("resize",relayout);
+window.addEventListener("orientationchange",()=>{[150,500,1000,1800].forEach(ms=>setTimeout(layout,ms));});   // iOS 轉向後工具列會動好幾次
+window.addEventListener("pageshow",relayout);
+// Android Chrome：第一次按下去時進全螢幕並鎖橫向（iPhone 不支援，會靜靜略過）
+cv.addEventListener("pointerdown",()=>{ try{ if(document.fullscreenEnabled&&!document.fullscreenElement&&document.documentElement.requestFullscreen){ document.documentElement.requestFullscreen().then(()=>{ try{ screen.orientation.lock("landscape").catch(()=>{}); }catch(e){} }).catch(()=>{}); } }catch(e){} },{once:true});
+// 全螢幕鍵：Android Chrome／新版 iPhone Safari 可收掉網址列並鎖橫向；不支援的瀏覽器會提示
+const fsBtn=document.getElementById("fs");
+fsBtn.hidden=!(document.fullscreenEnabled||document.webkitFullscreenEnabled);   // iPhone Safari 不支援就不顯示
+function inFs(){return !!(document.fullscreenElement||document.webkitFullscreenElement);}
+function fsLabel(){fsBtn.textContent=inFs()?"退出全螢幕":"⛶ 全螢幕";}
+fsBtn.addEventListener("click",()=>{
+  const el=document.documentElement;
+  if(inFs()){ (document.exitFullscreen||document.webkitExitFullscreen).call(document); return; }
+  const req=el.requestFullscreen||el.webkitRequestFullscreen;
+  if(!req){ toast("這個瀏覽器不支援全螢幕；把手機直著拿，頁面會自己轉成橫式。"); return; }
+  try{
+    const p=req.call(el);
+    const after=()=>{ try{ screen.orientation.lock("landscape").catch(()=>{}); }catch(e){} };
+    if(p&&p.then) p.then(after).catch(()=>toast("無法進入全螢幕；把手機直著拿，頁面會自己轉成橫式。")); else setTimeout(after,300);
+  }catch(e){ toast("無法進入全螢幕；把手機直著拿，頁面會自己轉成橫式。"); }
+});
+["fullscreenchange","webkitfullscreenchange"].forEach(n=>document.addEventListener(n,()=>{fsLabel();[100,400,900].forEach(ms=>setTimeout(layout,ms));}));
+layout(); requestAnimationFrame(layout); setTimeout(layout,400);
+})();
+</script>
+</body></html>
